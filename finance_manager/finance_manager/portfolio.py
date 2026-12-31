@@ -21,9 +21,10 @@ def summarize_positions(positions, latest_prices):
     rows = []
     for asset in sorted(quantities):
         value = values.get(asset, 0.0)
-        rows.append({"asset": asset, "quantity": quantities[asset], "value_usd": value,
-                     "weight": value / total if total else None,
-                     "price_available": asset in priced_assets})
+        has_price = asset in priced_assets
+        rows.append({"asset": asset, "quantity": quantities[asset], "value_usd": value if has_price else None,
+                     "weight": value / total if has_price and total else None,
+                     "price_available": has_price})
     return {"total_valued_usd": total, "positions": rows,
             "coverage": len(priced_assets) / len(quantities) if quantities else 1.0,
             "valuation_currency": "USD",
