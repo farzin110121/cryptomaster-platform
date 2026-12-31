@@ -1,15 +1,15 @@
 import json
+import re
 import secrets
-from datetime import datetime, timezone
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .db import init_db, connect, audit
 from .market import fetch_prices, utc_now
 from .portfolio import summarize_positions
 
-app = FastAPI(title="Finance Manager", version="0.1.0",
+app = FastAPI(title="Finance Manager", version="0.1.1",
               description="Read-only personal wealth research API. No trading or transfer capability.")
 
 @app.on_event("startup")
@@ -19,15 +19,33 @@ def startup():
 def authorize(authorization: str | None):
     if not settings.api_token:
         raise HTTPException(503, "API token is not configured; set FM_API_TOKEN")
-    supplied = (authorization or "").removeprefix("Bearer ").strip()
-    if not secrets.compare_digest(supplied, settings.api_token):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Bearer token required")
+    supplied = authorization[7:].strip()
+    if not supplied or not secrets.compare_digest(supplied, settings.api_token):
         raise HTTPException(401, "Unauthorized")
 
 class PositionInput(BaseModel):
     asset: str = Field(min_length=2, max_length=16)
-    quantity: float = Field(gt=0)
-    cost_basis: float | None = Field(default=None, gt=0)
+    quantity: float = Field(gt=0, allow_inf_nan=False)
+    cost_basis: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     currency: str = Field(default="USD", min_length=3, max_length=8)
+
+    @field_validator("asset")
+    @classmethod
+    def normalize_asset(cls, value):
+        value = value.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9._-]{2,16}", value):
+            raise ValueError("Asset must be a ticker or symbol")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value):
+        value = value.strip().upper()
+        if not re.fullmatch(r"[A-Z]{3,8}", value):
+            raise ValueError("Currency must be an alphabetic code")
+        return value
 
 @app.get("/health")
 def health():
@@ -43,7 +61,7 @@ def dashboard():
     h1{margin-top:0}p{line-height:2}.muted{color:#667085}
     </style><main><h1>مدیر مالی شخصی</h1>
     <p>سامانه پژوهش و پایش دارایی‌ها در حالت فقط‌خواندنی فعال است.</p>
-    <p class="muted">برای اتصال داشبورد به داده‌ها، از API خصوصی با توکن دسترسی استفاده کنید.</p>
+    <p class="muted">این نسخه آزمایشی است و هنوز برای تصمیم‌گیری سرمایه‌گذاری واقعی تأیید نشده است.</p>
     <p><a href="/docs">مستندات API</a> · <a href="/health">وضعیت سرویس</a></p>
     </main></html>"""
 
@@ -52,16 +70,18 @@ async def refresh_market(authorization: str | None = Header(default=None)):
     authorize(authorization)
     try:
         records = await fetch_prices()
+        if not records or any(r.get("quality") != "aggregator_unverified" for r in records):
+            raise ValueError("Provider quality metadata missing or unsupported")
+        with connect() as conn:
+            for r in records:
+                conn.execute("""INSERT OR REPLACE INTO observations
+                    (asset,provider,price_usd,currency,observed_at,received_at,quality,raw_json)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (r["asset"], r["provider"], r["price_usd"], r["currency"], r["observed_at"],
+                     r["received_at"], r["quality"], json.dumps(r["raw"])))
     except Exception as exc:
         audit("market_refresh_failed", {"error": str(exc)[:300]}, utc_now())
         raise HTTPException(502, "Market provider unavailable or returned invalid data")
-    with connect() as conn:
-        for r in records:
-            conn.execute("""INSERT OR REPLACE INTO observations
-                (asset,provider,price_usd,currency,observed_at,received_at,quality,raw_json)
-                VALUES(?,?,?,?,?,?,?,?)""",
-                (r["asset"], r["provider"], r["price_usd"], r["currency"], r["observed_at"],
-                 r["received_at"], r["quality"], json.dumps(r["raw"])))
     audit("market_refresh", {"assets": [r["asset"] for r in records],
                               "provider": "coinpaprika", "quality": "aggregator_unverified"}, utc_now())
     return {"count": len(records), "records": [{k:v for k,v in r.items() if k != "raw"} for r in records]}
@@ -81,9 +101,9 @@ def add_position(data: PositionInput, authorization: str | None = Header(default
     now = utc_now()
     with connect() as conn:
         cur = conn.execute("""INSERT INTO portfolio_positions(asset,quantity,cost_basis,currency,updated_at)
-            VALUES(?,?,?,?,?)""", (data.asset.upper(), data.quantity, data.cost_basis, data.currency.upper(), now))
+            VALUES(?,?,?,?,?)""", (data.asset, data.quantity, data.cost_basis, data.currency, now))
         position_id = cur.lastrowid
-    audit("portfolio_position_added", {"id": position_id, "asset": data.asset.upper()}, now)
+    audit("portfolio_position_added", {"id": position_id, "asset": data.asset}, now)
     return {"id": position_id, "status": "saved"}
 
 @app.get("/portfolio/summary")
