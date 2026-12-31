@@ -1,17 +1,22 @@
 from datetime import datetime, timezone
+import math
 
 def assess_observation(record, now=None, max_age_hours=24):
     now = now or datetime.now(timezone.utc)
     try:
-        observed = datetime.fromisoformat(record["observed_at"].replace("Z", "+00:00"))
+        raw = record["observed_at"]
+        if not isinstance(raw, str):
+            raise ValueError("timestamp must be text")
+        observed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if observed.tzinfo is None:
             observed = observed.replace(tzinfo=timezone.utc)
-    except (ValueError, AttributeError, KeyError):
+    except (ValueError, AttributeError, KeyError, TypeError):
         return {"valid": False, "status": "invalid_timestamp", "age_hours": None}
     age = (now - observed.astimezone(timezone.utc)).total_seconds() / 3600
+    price = record.get("price_usd")
     if age < -1:
         return {"valid": False, "status": "future_timestamp", "age_hours": age}
-    if not isinstance(record.get("price_usd"), (int, float)) or record["price_usd"] <= 0:
+    if not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
         return {"valid": False, "status": "invalid_price", "age_hours": age}
     if age > max_age_hours:
         return {"valid": True, "status": "stale", "age_hours": age}
