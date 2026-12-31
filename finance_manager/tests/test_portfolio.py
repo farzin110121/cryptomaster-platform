@@ -26,3 +26,15 @@ def test_invalid_quantity_rejected(quantity):
 def test_invalid_price_rejected():
     with pytest.raises(ValueError):
         summarize_positions([{"asset":"BTC","quantity":1}], {"BTC":float("nan")})
+
+
+def test_non_usd_position_is_not_valued_with_usd_price():
+    result = summarize_positions(
+        [{"asset": "GOLD", "quantity": 2, "currency": "IRR"}],
+        {"GOLD": 100},
+    )
+    position = result["positions"][0]
+    assert position["value_usd"] is None
+    assert position["weight"] is None
+    assert position["valuation_issue"] == "currency_conversion_unavailable"
+    assert result["coverage"] == 0
