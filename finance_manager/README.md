@@ -1,32 +1,28 @@
 # Finance Manager
 
-A research-first, multi-agent wealth-management platform for medium- and long-term portfolio decisions.
+Private, read-only wealth research foundation. This is **not yet a production-ready investment adviser**.
 
-## Status
-Foundation stage. This repository folder is an isolated project area on the `finance-manager/initial-foundation` branch. It is not production-ready and must not be used to make live investment decisions.
+## Current implementation
+- FastAPI service, SQLite persistence, portfolio position ledger and audit log.
+- Crypto market refresh adapter for CoinPaprika (one aggregator; data is explicitly unverified).
+- Freshness/validity checks and a fail-closed recommendation gate.
+- Provider-neutral agent/model interface; no LLM provider has been selected or connected.
+- Bearer-token protection for private API endpoints; no trading, wallet, broker or transfer functions.
+- Automated tests and GitHub Actions workflow.
 
-## Product objective
-One Persian-language Chief Investment Agent coordinates specialist research agents, challenges their reasoning, requests corrections, and produces evidence-backed portfolio recommendations across:
-- Crypto assets
-- Iranian equities
-- Precious metals
-- Macro-economic conditions
-- Real estate and other asset classes (later phases)
+## Run locally
+Python 3.11+:
+```bash
+cd finance_manager
+python -m venv .venv
+pip install -e '.[dev]'
+```
+Set `FM_API_TOKEN` to a long random secret and optionally `FM_DATABASE_PATH`, then:
+```bash
+uvicorn finance_manager.main:app --host 127.0.0.1 --port 8000
+pytest -q
+```
+Open `http://127.0.0.1:8000`. Private endpoints require `Authorization: Bearer <FM_API_TOKEN>`.
 
-## Operating principles
-- No trading, transfers, wallet access, or broker execution.
-- No recommendation without source provenance, timestamps, uncertainty, downside analysis, and an explicit invalidation condition.
-- Missing, stale, contradictory, or simulated data must never be presented as live evidence.
-- The Chief Agent owns the final synthesis and may return **NO ACTION** when evidence is insufficient.
-- User approval is required for any real-world financial action.
-- No live-capital validation is used as a substitute for independent testing.
-
-## Planned components
-1. Data connectors and source-quality registry
-2. Market-specific research agents
-3. Portfolio/risk and macro oversight agents
-4. Chief Investment Agent with critique-and-revision loops
-5. Evaluation, audit trail, and decision journal
-6. Persian web interface and scheduled reports
-
-See [architecture](docs/ARCHITECTURE.md) and [safety policy](docs/SAFETY.md).
+## Important limitations
+No live multi-source corroboration, Iranian equities, metals, macro data, LLM orchestration, personal financial import, deployment, backup/restore or production security review is implemented. Until these are completed and independently evaluated, the system must not generate buy/sell/hold advice or be used to direct real-money decisions. Test fixtures are not production market data.
