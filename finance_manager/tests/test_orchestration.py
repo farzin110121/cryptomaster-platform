@@ -100,9 +100,8 @@ def test_revision_rounds_are_bounded_and_feedback_is_passed():
     assert agent.calls == 2
 
 
-@pytest.mark.asyncio
-async def test_no_agents_means_no_action():
-    result = await coordinate_research({}, PassingAuditor(), {})
+def test_no_agents_means_no_action():
+    result = asyncio.run(coordinate_research({}, PassingAuditor(), {}))
     assert result.decision == "NO_ACTION"
 
 
