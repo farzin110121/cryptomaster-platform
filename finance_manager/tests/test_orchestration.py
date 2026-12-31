@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 
 from finance_manager.orchestration import (
@@ -45,42 +46,38 @@ def report(agent_id="crypto_analyst"):
     )
 
 
-@pytest.mark.asyncio
-async def test_successful_audit_never_opens_recommendation_gate():
+def test_successful_audit_never_opens_recommendation_gate():
     agent = StaticAgent(report())
-    result = await coordinate_research(
+    result = asyncio.run(coordinate_research(
         {"crypto_analyst": lambda: agent}, PassingAuditor(), {}
-    )
+    ))
     assert result.decision == "RESEARCH_REVIEW_COMPLETE"
     assert result.recommendation_allowed is False
     assert result.review_rounds == 0
 
 
-@pytest.mark.asyncio
-async def test_failed_audit_fails_closed():
+def test_failed_audit_fails_closed():
     agent = StaticAgent(report())
-    result = await coordinate_research(
+    result = asyncio.run(coordinate_research(
         {"crypto_analyst": lambda: agent}, FailingAuditor(), {}, max_revision_rounds=0
-    )
+    ))
     assert result.decision == "NO_ACTION"
     assert result.recommendation_allowed is False
 
 
-@pytest.mark.asyncio
-async def test_agent_exception_becomes_abstention():
+def test_agent_exception_becomes_abstention():
     class BrokenAgent:
         async def analyze(self, context):
             raise RuntimeError("offline")
 
-    result = await coordinate_research(
+    result = asyncio.run(coordinate_research(
         {"crypto_analyst": BrokenAgent}, PassingAuditor(), {}
-    )
+    ))
     assert result.decision == "NO_ACTION"
     assert result.reports[0].status == "abstain"
 
 
-@pytest.mark.asyncio
-async def test_revision_rounds_are_bounded_and_feedback_is_passed():
+def test_revision_rounds_are_bounded_and_feedback_is_passed():
     agent = StaticAgent(report())
 
     class FirstFailThenPassAuditor:
@@ -94,9 +91,9 @@ async def test_revision_rounds_are_bounded_and_feedback_is_passed():
             return AuditReport(True)
 
     auditor = FirstFailThenPassAuditor()
-    result = await coordinate_research(
+    result = asyncio.run(coordinate_research(
         {"crypto_analyst": lambda: agent}, auditor, {}, max_revision_rounds=1
-    )
+    ))
     assert result.decision == "RESEARCH_REVIEW_COMPLETE"
     assert result.review_rounds == 1
     assert auditor.calls == 2
@@ -111,5 +108,4 @@ async def test_no_agents_means_no_action():
 
 def test_revision_limit_cannot_be_unbounded():
     with pytest.raises(ValueError):
-        import asyncio
         asyncio.run(coordinate_research({}, PassingAuditor(), {}, max_revision_rounds=99))
