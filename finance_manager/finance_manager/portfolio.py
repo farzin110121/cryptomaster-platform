@@ -1,22 +1,31 @@
 from collections import defaultdict
+import math
 
 def summarize_positions(positions, latest_prices):
     values = defaultdict(float)
     quantities = defaultdict(float)
+    priced_assets = set()
     for p in positions:
-        asset = p["asset"].upper()
+        asset = str(p["asset"]).strip().upper()
         qty = float(p["quantity"])
-        if qty < 0:
-            raise ValueError("Negative positions are not supported in this portfolio ledger")
+        if not asset or not math.isfinite(qty) or qty <= 0:
+            raise ValueError("Position asset and quantity must be valid; quantity must be positive")
         quantities[asset] += qty
         if asset in latest_prices:
-            values[asset] += qty * float(latest_prices[asset])
+            price = float(latest_prices[asset])
+            if not math.isfinite(price) or price <= 0:
+                raise ValueError(f"Invalid price for {asset}")
+            values[asset] += qty * price
+            priced_assets.add(asset)
     total = sum(values.values())
     rows = []
     for asset in sorted(quantities):
         value = values.get(asset, 0.0)
         rows.append({"asset": asset, "quantity": quantities[asset], "value_usd": value,
                      "weight": value / total if total else None,
-                     "price_available": asset in latest_prices})
+                     "price_available": asset in priced_assets})
     return {"total_valued_usd": total, "positions": rows,
-            "coverage": sum(1 for r in rows if r["price_available"]) / len(rows) if rows else 1.0}
+            "coverage": len(priced_assets) / len(quantities) if quantities else 1.0,
+            "valuation_currency": "USD",
+            "warning": None if len(priced_assets) == len(quantities) else
+                "Incomplete valuation: assets without a verified USD price are excluded from total."}
