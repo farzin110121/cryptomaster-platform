@@ -38,3 +38,22 @@ def test_non_usd_position_is_not_valued_with_usd_price():
     assert position["weight"] is None
     assert position["valuation_issue"] == "currency_conversion_unavailable"
     assert result["coverage"] == 0
+
+
+def test_same_asset_in_different_currencies_is_not_combined():
+    result = summarize_positions(
+        [
+            {"asset": "GOLD", "quantity": 2, "currency": "USD"},
+            {"asset": "GOLD", "quantity": 500, "currency": "IRR"},
+        ],
+        {"GOLD": 100},
+    )
+    assert len(result["positions"]) == 2
+    usd, irr = result["positions"]
+    assert usd["currency"] == "USD"
+    assert usd["quantity"] == 2
+    assert usd["value_usd"] == 200
+    assert irr["currency"] == "IRR"
+    assert irr["quantity"] == 500
+    assert irr["value_usd"] is None
+    assert result["coverage"] == 0.5
