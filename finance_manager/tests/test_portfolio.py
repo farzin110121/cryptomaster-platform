@@ -1,0 +1,22 @@
+from finance_manager.portfolio import summarize_positions
+import pytest
+
+def test_weights_and_coverage():
+    result = summarize_positions(
+        [{"asset":"BTC","quantity":2},{"asset":"ETH","quantity":1}],
+        {"BTC":100,"ETH":50})
+    assert result["total_valued_usd"] == 250
+    assert result["coverage"] == 1
+    assert result["positions"][0]["weight"] == pytest.approx(0.8)
+
+def test_missing_price_is_not_fabricated():
+    result = summarize_positions([{"asset":"BTC","quantity":1},{"asset":"XYZ","quantity":3}],
+                                 {"BTC":10})
+    assert result["total_valued_usd"] == 10
+    assert result["coverage"] == 0.5
+    assert result["positions"][1]["price_available"] is False
+    assert result["positions"][1]["weight"] is None
+
+def test_negative_quantity_rejected():
+    with pytest.raises(ValueError):
+        summarize_positions([{"asset":"BTC","quantity":-1}], {"BTC":10})
