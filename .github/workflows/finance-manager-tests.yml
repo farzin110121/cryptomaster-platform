@@ -1,0 +1,25 @@
+name: Finance Manager tests
+on:
+  push:
+    branches:
+      - 'finance-manager/**'
+    paths:
+      - 'finance_manager/**'
+      - '.github/workflows/finance-manager-tests.yml'
+  pull_request:
+    paths:
+      - 'finance_manager/**'
+      - '.github/workflows/finance-manager-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: finance_manager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[dev]'
+      - run: pytest -q
