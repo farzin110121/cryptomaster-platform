@@ -83,7 +83,8 @@ async def refresh_market(authorization: str | None = Header(default=None)):
         audit("market_refresh_failed", {"error": str(exc)[:300]}, utc_now())
         raise HTTPException(502, "Market provider unavailable or returned invalid data")
     audit("market_refresh", {"assets": [r["asset"] for r in records],
-                              "provider": "coinpaprika", "quality": "aggregator_unverified"}, utc_now())
+                              "providers": sorted({r["provider"] for r in records}),
+                              "quality": "aggregator_unverified"}, utc_now())
     return {"count": len(records), "records": [{k:v for k,v in r.items() if k != "raw"} for r in records]}
 
 @app.get("/market/latest")
@@ -91,8 +92,9 @@ def latest_market(authorization: str | None = Header(default=None)):
     authorize(authorization)
     with connect() as conn:
         rows = conn.execute("""SELECT o.* FROM observations o JOIN
-            (SELECT asset, MAX(received_at) t FROM observations GROUP BY asset) x
-            ON o.asset=x.asset AND o.received_at=x.t ORDER BY o.asset""").fetchall()
+            (SELECT asset, provider, MAX(received_at) t FROM observations GROUP BY asset, provider) x
+            ON o.asset=x.asset AND o.provider=x.provider AND o.received_at=x.t
+            ORDER BY o.asset, o.provider""").fetchall()
     return [dict(r) for r in rows]
 
 @app.post("/portfolio/positions")
@@ -112,8 +114,8 @@ def portfolio_summary(authorization: str | None = Header(default=None)):
     with connect() as conn:
         positions = [dict(r) for r in conn.execute("SELECT * FROM portfolio_positions ORDER BY asset")]
         prices = conn.execute("""SELECT o.asset,o.price_usd FROM observations o JOIN
-            (SELECT asset,MAX(received_at) t FROM observations GROUP BY asset) x
-            ON o.asset=x.asset AND o.received_at=x.t""").fetchall()
+            (SELECT asset,provider,MAX(received_at) t FROM observations GROUP BY asset,provider) x
+            ON o.asset=x.asset AND o.provider=x.provider AND o.received_at=x.t""").fetchall()
     return summarize_positions(positions, {r["asset"]: r["price_usd"] for r in prices})
 
 @app.get("/audit/recent")
