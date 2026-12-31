@@ -1,0 +1,104 @@
+import json
+import secrets
+from datetime import datetime, timezone
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+from .config import settings
+from .db import init_db, connect, audit
+from .market import fetch_prices, utc_now
+from .portfolio import summarize_positions
+
+app = FastAPI(title="Finance Manager", version="0.1.0",
+              description="Read-only personal wealth research API. No trading or transfer capability.")
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+def authorize(authorization: str | None):
+    if not settings.api_token:
+        raise HTTPException(503, "API token is not configured; set FM_API_TOKEN")
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not secrets.compare_digest(supplied, settings.api_token):
+        raise HTTPException(401, "Unauthorized")
+
+class PositionInput(BaseModel):
+    asset: str = Field(min_length=2, max_length=16)
+    quantity: float = Field(gt=0)
+    cost_basis: float | None = Field(default=None, gt=0)
+    currency: str = Field(default="USD", min_length=3, max_length=8)
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "mode": "read-only research", "version": app.version}
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    return """<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>مدیر مالی شخصی</title><style>
+    body{font-family:Tahoma,Arial;background:#f4f6f8;color:#18212b;margin:0;padding:32px}
+    main{max-width:760px;margin:auto;background:white;padding:28px;border-radius:16px}
+    h1{margin-top:0}p{line-height:2}.muted{color:#667085}
+    </style><main><h1>مدیر مالی شخصی</h1>
+    <p>سامانه پژوهش و پایش دارایی‌ها در حالت فقط‌خواندنی فعال است.</p>
+    <p class="muted">برای اتصال داشبورد به داده‌ها، از API خصوصی با توکن دسترسی استفاده کنید.</p>
+    <p><a href="/docs">مستندات API</a> · <a href="/health">وضعیت سرویس</a></p>
+    </main></html>"""
+
+@app.post("/market/refresh")
+async def refresh_market(authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    try:
+        records = await fetch_prices()
+    except Exception as exc:
+        audit("market_refresh_failed", {"error": str(exc)[:300]}, utc_now())
+        raise HTTPException(502, "Market provider unavailable or returned invalid data")
+    with connect() as conn:
+        for r in records:
+            conn.execute("""INSERT OR REPLACE INTO observations
+                (asset,provider,price_usd,currency,observed_at,received_at,quality,raw_json)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (r["asset"], r["provider"], r["price_usd"], r["currency"], r["observed_at"],
+                 r["received_at"], r["quality"], json.dumps(r["raw"])))
+    audit("market_refresh", {"assets": [r["asset"] for r in records],
+                              "provider": "coinpaprika", "quality": "aggregator_unverified"}, utc_now())
+    return {"count": len(records), "records": [{k:v for k,v in r.items() if k != "raw"} for r in records]}
+
+@app.get("/market/latest")
+def latest_market(authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    with connect() as conn:
+        rows = conn.execute("""SELECT o.* FROM observations o JOIN
+            (SELECT asset, MAX(received_at) t FROM observations GROUP BY asset) x
+            ON o.asset=x.asset AND o.received_at=x.t ORDER BY o.asset""").fetchall()
+    return [dict(r) for r in rows]
+
+@app.post("/portfolio/positions")
+def add_position(data: PositionInput, authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    now = utc_now()
+    with connect() as conn:
+        cur = conn.execute("""INSERT INTO portfolio_positions(asset,quantity,cost_basis,currency,updated_at)
+            VALUES(?,?,?,?,?)""", (data.asset.upper(), data.quantity, data.cost_basis, data.currency.upper(), now))
+        position_id = cur.lastrowid
+    audit("portfolio_position_added", {"id": position_id, "asset": data.asset.upper()}, now)
+    return {"id": position_id, "status": "saved"}
+
+@app.get("/portfolio/summary")
+def portfolio_summary(authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    with connect() as conn:
+        positions = [dict(r) for r in conn.execute("SELECT * FROM portfolio_positions ORDER BY asset")]
+        prices = conn.execute("""SELECT o.asset,o.price_usd FROM observations o JOIN
+            (SELECT asset,MAX(received_at) t FROM observations GROUP BY asset) x
+            ON o.asset=x.asset AND o.received_at=x.t""").fetchall()
+    return summarize_positions(positions, {r["asset"]: r["price_usd"] for r in prices})
+
+@app.get("/audit/recent")
+def recent_audit(authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 100").fetchall()
+    return [dict(r) for r in rows]
