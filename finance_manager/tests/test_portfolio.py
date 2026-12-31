@@ -16,7 +16,13 @@ def test_missing_price_is_not_fabricated():
     assert result["coverage"] == 0.5
     assert result["positions"][1]["price_available"] is False
     assert result["positions"][1]["weight"] is None
+    assert result["warning"] is not None
 
-def test_negative_quantity_rejected():
+@pytest.mark.parametrize("quantity", [0, -1, float("nan"), float("inf")])
+def test_invalid_quantity_rejected(quantity):
     with pytest.raises(ValueError):
-        summarize_positions([{"asset":"BTC","quantity":-1}], {"BTC":10})
+        summarize_positions([{"asset":"BTC","quantity":quantity}], {"BTC":10})
+
+def test_invalid_price_rejected():
+    with pytest.raises(ValueError):
+        summarize_positions([{"asset":"BTC","quantity":1}], {"BTC":float("nan")})
