@@ -2,12 +2,12 @@ from collections import defaultdict
 import math
 
 
-def summarize_positions(positions, latest_prices):
-    # Keep currencies separate: never apply a USD quote to another currency's quantity.
+def summarize_positions(positions, latest_prices, price_metadata=None):
+    price_metadata = price_metadata or {}
     quantities = defaultdict(float)
     values = defaultdict(float)
-    priced_keys = set()
-    valuation_issues = {}
+    priced = set()
+    issues = {}
 
     for position in positions:
         asset = str(position["asset"]).strip().upper()
@@ -19,7 +19,7 @@ def summarize_positions(positions, latest_prices):
         quantities[key] += quantity
 
         if currency != "USD":
-            valuation_issues[key] = "currency_conversion_unavailable"
+            issues[key] = "currency_conversion_unavailable"
             continue
 
         if asset in latest_prices:
@@ -27,16 +27,16 @@ def summarize_positions(positions, latest_prices):
             if not math.isfinite(price) or price <= 0:
                 raise ValueError(f"Invalid price for {asset}")
             values[key] += quantity * price
-            priced_keys.add(key)
+            priced.add(key)
         else:
-            valuation_issues[key] = "price_unavailable"
+            issues[key] = price_metadata.get(asset, {}).get("status", "price_unavailable")
 
     total = sum(values.values())
     rows = []
     for key in sorted(quantities):
         asset, currency = key
         value = values.get(key, 0.0)
-        has_price = key in priced_keys
+        has_price = key in priced
         rows.append({
             "asset": asset,
             "currency": currency,
@@ -44,15 +44,18 @@ def summarize_positions(positions, latest_prices):
             "value_usd": value if has_price else None,
             "weight": value / total if has_price and total else None,
             "price_available": has_price,
-            "valuation_issue": valuation_issues.get(key),
+            "valuation_issue": issues.get(key),
+            "price_quality": price_metadata.get(asset, {}).get("status", "unknown"),
+            "price_providers": price_metadata.get(asset, {}).get("providers", []),
+            "price_spread_pct": price_metadata.get(asset, {}).get("spread_pct"),
         })
 
-    coverage = len(priced_keys) / len(quantities) if quantities else 1.0
+    coverage = len(priced) / len(quantities) if quantities else 1.0
     return {
         "total_valued_usd": total,
         "positions": rows,
         "coverage": coverage,
         "valuation_currency": "USD",
         "warning": None if coverage == 1.0 else
-            "Incomplete valuation: non-USD holdings without verified FX conversion and assets without a usable USD price are excluded from total.",
+            "Incomplete valuation: non-USD holdings without verified FX conversion, conflicting provider prices, and assets without a fresh usable USD price are excluded from total.",
     }
