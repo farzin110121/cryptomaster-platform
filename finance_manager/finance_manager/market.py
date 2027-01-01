@@ -110,3 +110,55 @@ async def fetch_prices():
     if not records:
         raise RuntimeError("All crypto market providers failed: " + ",".join(errors))
     return records
+
+
+def build_price_consensus(observations, *, max_age_hours=24, max_spread_pct=5.0):
+    """Build indicative USD prices without pretending aggregators are independent."""
+    from statistics import median
+    from .quality import assess_observation
+
+    grouped = {}
+    rejected = {}
+    for row in observations:
+        asset = str(row.get("asset") or "").upper()
+        if not asset or str(row.get("currency") or "").upper() != "USD":
+            continue
+        assessment = assess_observation(row, max_age_hours=max_age_hours)
+        if not assessment["valid"] or assessment["status"] == "stale":
+            rejected.setdefault(asset, []).append(assessment["status"])
+            continue
+        try:
+            price = float(row["price_usd"])
+        except (TypeError, ValueError, KeyError):
+            rejected.setdefault(asset, []).append("invalid_price")
+            continue
+        if not _valid_price(price):
+            rejected.setdefault(asset, []).append("invalid_price")
+            continue
+        grouped.setdefault(asset, []).append((str(row.get("provider") or "unknown"), price))
+
+    prices = {}
+    metadata = {}
+    for asset, entries in grouped.items():
+        distinct = {}
+        for provider, price in entries:
+            distinct[provider] = price
+        values = list(distinct.values())
+        center = float(median(values))
+        spread = ((max(values) - min(values)) / center * 100.0) if len(values) > 1 and center else 0.0
+        if spread > max_spread_pct:
+            metadata[asset] = {
+                "status": "provider_price_conflict",
+                "providers": sorted(distinct),
+                "spread_pct": spread,
+            }
+            continue
+        prices[asset] = center
+        metadata[asset] = {
+            "status": "single_aggregator" if len(values) == 1 else "aggregator_consensus_not_independent",
+            "providers": sorted(distinct),
+            "spread_pct": spread,
+        }
+    for asset, reasons in rejected.items():
+        metadata.setdefault(asset, {"status": "no_fresh_valid_price", "rejections": reasons})
+    return prices, metadata
