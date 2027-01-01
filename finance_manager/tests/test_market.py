@@ -80,3 +80,48 @@ def test_coinpaprika_marks_source_as_aggregator_unverified():
     assert len(records) == 3
     assert {r["provider"] for r in records} == {"coinpaprika"}
     assert all(r["quality"] == "aggregator_unverified" for r in records)
+
+
+def test_consensus_marks_aggregators_as_non_independent():
+    from datetime import datetime, timezone
+    from finance_manager.market import build_price_consensus
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    rows = [
+        {"asset": "BTC", "provider": "coinpaprika", "price_usd": 100.0,
+         "currency": "USD", "observed_at": timestamp, "quality": "aggregator_unverified"},
+        {"asset": "BTC", "provider": "coinlore", "price_usd": 102.0,
+         "currency": "USD", "observed_at": timestamp, "quality": "aggregator_unverified"},
+    ]
+    prices, metadata = build_price_consensus(rows)
+    assert prices["BTC"] == 101.0
+    assert metadata["BTC"]["status"] == "aggregator_consensus_not_independent"
+    assert metadata["BTC"]["spread_pct"] < 5
+
+
+def test_consensus_rejects_conflicting_provider_prices():
+    from datetime import datetime, timezone
+    from finance_manager.market import build_price_consensus
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    rows = [
+        {"asset": "BTC", "provider": "one", "price_usd": 100.0,
+         "currency": "USD", "observed_at": timestamp},
+        {"asset": "BTC", "provider": "two", "price_usd": 120.0,
+         "currency": "USD", "observed_at": timestamp},
+    ]
+    prices, metadata = build_price_consensus(rows)
+    assert "BTC" not in prices
+    assert metadata["BTC"]["status"] == "provider_price_conflict"
+
+
+def test_consensus_rejects_stale_prices():
+    from finance_manager.market import build_price_consensus
+
+    rows = [
+        {"asset": "BTC", "provider": "one", "price_usd": 100.0,
+         "currency": "USD", "observed_at": "2020-01-01T00:00:00Z"},
+    ]
+    prices, metadata = build_price_consensus(rows)
+    assert "BTC" not in prices
+    assert metadata["BTC"]["status"] == "no_fresh_valid_price"
