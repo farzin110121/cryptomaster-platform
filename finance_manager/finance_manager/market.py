@@ -113,7 +113,8 @@ async def fetch_prices():
 
 
 def build_price_consensus(observations, *, max_age_hours=24, max_spread_pct=5.0):
-    """Build indicative USD prices without pretending aggregators are independent."""
+    """Build indicative USD prices from each provider's newest fresh observation."""
+    from datetime import datetime, timezone
     from statistics import median
     from .quality import assess_observation
 
@@ -129,20 +130,27 @@ def build_price_consensus(observations, *, max_age_hours=24, max_spread_pct=5.0)
             continue
         try:
             price = float(row["price_usd"])
+            observed = datetime.fromisoformat(
+                str(row["observed_at"]).replace("Z", "+00:00")
+            )
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
         except (TypeError, ValueError, KeyError):
-            rejected.setdefault(asset, []).append("invalid_price")
+            rejected.setdefault(asset, []).append("invalid_observation")
             continue
         if not _valid_price(price):
             rejected.setdefault(asset, []).append("invalid_price")
             continue
-        grouped.setdefault(asset, []).append((str(row.get("provider") or "unknown"), price))
+
+        provider = str(row.get("provider") or "unknown")
+        previous = grouped.setdefault(asset, {}).get(provider)
+        if previous is None or observed > previous[0]:
+            grouped[asset][provider] = (observed, price)
 
     prices = {}
     metadata = {}
-    for asset, entries in grouped.items():
-        distinct = {}
-        for provider, price in entries:
-            distinct[provider] = price
+    for asset, provider_rows in grouped.items():
+        distinct = {provider: item[1] for provider, item in provider_rows.items()}
         values = list(distinct.values())
         center = float(median(values))
         spread = ((max(values) - min(values)) / center * 100.0) if len(values) > 1 and center else 0.0
@@ -158,6 +166,10 @@ def build_price_consensus(observations, *, max_age_hours=24, max_spread_pct=5.0)
             "status": "single_aggregator" if len(values) == 1 else "aggregator_consensus_not_independent",
             "providers": sorted(distinct),
             "spread_pct": spread,
+            "provider_observed_at": {
+                provider: item[0].isoformat()
+                for provider, item in provider_rows.items()
+            },
         }
     for asset, reasons in rejected.items():
         metadata.setdefault(asset, {"status": "no_fresh_valid_price", "rejections": reasons})
