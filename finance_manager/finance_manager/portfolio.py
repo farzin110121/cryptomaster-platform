@@ -33,7 +33,7 @@ def summarize_positions(positions, latest_prices, price_metadata=None):
 
     total = sum(values.values())
     rows = []
-    for key in sorted(quantities):
+    for key in sorted(quantities, key=lambda item: (item[0], item[1] != "USD", item[1])):
         asset, currency = key
         value = values.get(key, 0.0)
         has_price = key in priced
