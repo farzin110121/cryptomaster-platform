@@ -79,3 +79,21 @@ def test_does_not_store_raw_context_or_prompt(tmp_path):
         )
     assert "raw_context" not in stored
     assert "secret_prompt" not in stored
+
+
+def test_run_and_persist_wrapper_journals_execution(tmp_path):
+    from finance_manager.review_store import run_and_persist_review_cycle
+
+    async def auditor(reports):
+        return audit_for(reports), {}
+
+    result, run_id = asyncio.run(run_and_persist_review_cycle(
+        agents=configured_agents(),
+        auditor=auditor,
+        context={"non_persisted": "secret_prompt"},
+        database_path=tmp_path / "wrapped.sqlite3",
+    ))
+    stored = get_review_run(run_id, database_path=tmp_path / "wrapped.sqlite3")
+    assert result.status == "REVIEW_REQUIRED"
+    assert stored["status"] == result.status
+    assert "secret_prompt" not in json.dumps(stored)
