@@ -132,3 +132,31 @@ def get_review_run(run_id: str, *, database_path: str | Path | None = None) -> d
             for row in rounds
         ],
     }
+
+
+async def run_and_persist_review_cycle(
+    *,
+    agents,
+    auditor,
+    context: dict[str, Any],
+    max_revision_rounds: int = 2,
+    timeout_seconds: float = 45.0,
+    context_fingerprint: str | None = None,
+    database_path: str | Path | None = None,
+) -> tuple[OrchestrationResult, str]:
+    """Execute the bounded review and persist its result before returning it."""
+    from .orchestrator import run_review_cycle
+
+    result = await run_review_cycle(
+        agents=agents,
+        auditor=auditor,
+        context=context,
+        max_revision_rounds=max_revision_rounds,
+        timeout_seconds=timeout_seconds,
+    )
+    run_id = persist_review_result(
+        result,
+        context_fingerprint=context_fingerprint,
+        database_path=database_path,
+    )
+    return result, run_id
