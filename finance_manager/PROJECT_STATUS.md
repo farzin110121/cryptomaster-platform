@@ -14,12 +14,15 @@ This file is the durable handoff record for continued implementation. It is not 
 - Portfolio valuation refuses unsupported currency conversion and keeps the same ticker in different currencies separate.
 - Agent role registry covering data acquisition, specialist analysis, portfolio risk, independent audit, opportunity discovery and chief investment coordination.
 - Structured evidence/report/audit contracts and a fail-closed review-packet gate.
+- Bounded asynchronous orchestration runtime: specialist agents run concurrently, timeouts and role mismatches fail closed, auditor feedback triggers up to two revision rounds, and unresolved/failed audits produce ABSTAIN. A passed packet is only REVIEW_REQUIRED; it cannot issue recommendations.
+- Unit/integration coverage for orchestration pass, missing-agent abstention, audit veto and bounded revision.
 - No trading, broker, wallet, signing or transfer functions.
 
 ## Verification
 
-- GitHub Actions run 32 on commit `dac6220673415de71e34ca981b2650d75b1ea4b7`: 33 tests passed.
-- GitHub Actions run 33 is validating the subsequent FastAPI lifespan cleanup. Check its result before relying on the latest commit.
+- GitHub Actions run 35 on commit `8946b902a5c088e3736df846fc0a39cc7212aa42`: completed successfully.
+- GitHub Actions run 36 on commit `048f419850742f0f44a235e6061b7d4b04c86579`: completed successfully.
+- GitHub Actions run 37 on commit `25456fef957d0ad9fa7999dee49db72bb2c5bfdd`: completed successfully; install and pytest steps succeeded.
 - Previous CI failures were investigated from job logs and corrected; do not treat failed historical runs as current failures.
 
 ## Not implemented — release blockers
@@ -46,13 +49,12 @@ This file is the durable handoff record for continued implementation. It is not 
 
 ## Next engineering sequence
 
-1. Confirm CI for the latest branch head and keep the test suite green.
+1. Extend the orchestration runtime with durable task/revision/audit persistence and a model-backed Chief Investment Agent after provider selection.
 2. Add provider-level historical observations, source timestamps and data-quality dashboards.
-3. Implement a bounded orchestration runtime with explicit agent tasks, revision history, audit veto and chief-agent abstention.
-4. Benchmark feasible model providers without creating accounts or incurring charges.
-5. Implement and validate one additional market source at a time; do not activate unverified adapters.
-6. Build market-specific analysts and risk calculations only after the relevant data contracts are populated.
-7. Complete persistence, UI, scheduling, deployment, backups and release validation.
+3. Benchmark feasible model providers without creating accounts or incurring charges.
+4. Implement and validate one additional market source at a time; do not activate unverified adapters.
+5. Build market-specific analysts and risk calculations only after the relevant data contracts are populated.
+6. Complete persistence, UI, scheduling, deployment, backups and release validation.
 
 ## Repository isolation
 
