@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .db import init_db, connect, audit
-from .market import fetch_prices, utc_now
+from .market import fetch_prices, utc_now, build_price_consensus
 from .portfolio import summarize_positions
 
 app = FastAPI(title="Finance Manager", version="0.1.1",
@@ -112,11 +112,12 @@ def add_position(data: PositionInput, authorization: str | None = Header(default
 def portfolio_summary(authorization: str | None = Header(default=None)):
     authorize(authorization)
     with connect() as conn:
-        positions = [dict(r) for r in conn.execute("SELECT * FROM portfolio_positions ORDER BY asset")]
-        prices = conn.execute("""SELECT o.asset,o.price_usd FROM observations o JOIN
-            (SELECT asset,provider,MAX(received_at) t FROM observations GROUP BY asset,provider) x
-            ON o.asset=x.asset AND o.provider=x.provider AND o.received_at=x.t""").fetchall()
-    return summarize_positions(positions, {r["asset"]: r["price_usd"] for r in prices})
+        positions = [dict(r) for r in conn.execute("SELECT * FROM portfolio_positions ORDER BY asset,currency")]
+        observations = [dict(r) for r in conn.execute(
+            "SELECT asset,provider,price_usd,currency,observed_at,received_at,quality FROM observations"
+        )]
+    prices, price_metadata = build_price_consensus(observations)
+    return summarize_positions(positions, prices, price_metadata)
 
 @app.get("/audit/recent")
 def recent_audit(authorization: str | None = Header(default=None)):
