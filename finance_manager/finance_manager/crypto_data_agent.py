@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 KRAKEN_URL = "https://api.kraken.com/0/public/Ticker"
 COINBASE_URL = "https://api.exchange.coinbase.com/products/{product_id}/ticker"
-SYMBOLS = {"BTC": ("XBTUSD", "BTC-USD"), "ETH": ("ETHUSD", "ETH-USD"), "SOL": ("SOLUSD", "SOL-USD")}
+SYMBOLS = {"BTC": ("XBTUSD", "BTC-USD"), "ETH": ("ETHUSD", "ETH-USD"), "SOL": ("SOLUSD", "SOL-USD")}\nKRAKEN_RESULT_KEYS = {"BTC": ("XBTUSD", "XXBTZUSD", "XBTZUSD"), "ETH": ("ETHUSD", "XETHZUSD", "ETHZUSD"), "SOL": ("SOLUSD", "SOLZUSD")}
 
 
 class ExchangeQuote(BaseModel):
@@ -60,7 +60,7 @@ async def _kraken_quotes(client: httpx.AsyncClient) -> list[ExchangeQuote]:
     result = payload.get("result") or {}
     quotes = []
     for asset, (pair, _) in SYMBOLS.items():
-        key = next((k for k in result if k == pair or k.startswith(pair)), None)
+        aliases = KRAKEN_RESULT_KEYS[asset]\n        key = next((candidate for candidate in aliases if candidate in result), None)
         if key is None:
             continue
         row = result[key]
