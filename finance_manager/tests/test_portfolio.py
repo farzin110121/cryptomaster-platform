@@ -57,3 +57,31 @@ def test_same_asset_in_different_currencies_is_not_combined():
     assert irr["quantity"] == 500
     assert irr["value_usd"] is None
     assert result["coverage"] == 0.5
+
+
+def test_price_metadata_is_visible_in_valuation():
+    result = summarize_positions(
+        [{"asset": "BTC", "quantity": 1, "currency": "USD"}],
+        {"BTC": 100},
+        {"BTC": {"status": "aggregator_consensus_not_independent",
+                 "providers": ["coinlore", "coinpaprika"], "spread_pct": 1.2}},
+    )
+    row = result["positions"][0]
+    assert row["price_quality"] == "aggregator_consensus_not_independent"
+    assert row["price_providers"] == ["coinlore", "coinpaprika"]
+    assert row["price_spread_pct"] == 1.2
+
+
+def test_same_asset_in_different_currencies_is_not_combined():
+    result = summarize_positions(
+        [
+            {"asset": "GOLD", "quantity": 1, "currency": "USD"},
+            {"asset": "GOLD", "quantity": 2, "currency": "IRR"},
+        ],
+        {"GOLD": 100},
+    )
+    assert len(result["positions"]) == 2
+    usd = next(row for row in result["positions"] if row["currency"] == "USD")
+    irr = next(row for row in result["positions"] if row["currency"] == "IRR")
+    assert usd["value_usd"] == 100
+    assert irr["value_usd"] is None
