@@ -1,6 +1,7 @@
 import json
 import re
 import secrets
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
@@ -9,12 +10,15 @@ from .db import init_db, connect, audit
 from .market import fetch_prices, utc_now, build_price_consensus
 from .portfolio import summarize_positions
 
-app = FastAPI(title="Finance Manager", version="0.1.1",
-              description="Read-only personal wealth research API. No trading or transfer capability.")
-
-@app.on_event("startup")
-def startup():
+@asynccontextmanager
+async def lifespan(app):
     init_db()
+    yield
+
+
+app = FastAPI(title="Finance Manager", version="0.1.2",
+              description="Read-only personal wealth research API. No trading or transfer capability.",
+              lifespan=lifespan)
 
 def authorize(authorization: str | None):
     if not settings.api_token:
