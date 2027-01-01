@@ -125,3 +125,22 @@ def test_consensus_rejects_stale_prices():
     prices, metadata = build_price_consensus(rows)
     assert "BTC" not in prices
     assert metadata["BTC"]["status"] == "no_fresh_valid_price"
+
+
+def test_consensus_uses_latest_observation_per_provider():
+    from datetime import datetime, timezone
+    from finance_manager.market import build_price_consensus
+
+    older = "2026-12-31T10:00:00+00:00"
+    newer = datetime.now(timezone.utc).isoformat()
+    rows = [
+        {"asset": "BTC", "provider": "coinpaprika", "price_usd": 80.0,
+         "currency": "USD", "observed_at": older},
+        {"asset": "BTC", "provider": "coinpaprika", "price_usd": 100.0,
+         "currency": "USD", "observed_at": newer},
+        {"asset": "BTC", "provider": "coinlore", "price_usd": 102.0,
+         "currency": "USD", "observed_at": newer},
+    ]
+    prices, metadata = build_price_consensus(rows)
+    assert prices["BTC"] == 101.0
+    assert metadata["BTC"]["providers"] == ["coinlore", "coinpaprika"]
