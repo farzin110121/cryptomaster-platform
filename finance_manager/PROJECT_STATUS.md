@@ -1,6 +1,6 @@
 # Finance Manager — Engineering Status
 
-Last updated: 2027-01-01
+Last updated: 2027-01-01 (review-journal increment)
 
 This file is the durable handoff record for continued implementation. It is not a claim that the application is production-ready.
 
@@ -15,7 +15,7 @@ This file is the durable handoff record for continued implementation. It is not 
 - Agent role registry covering data acquisition, specialist analysis, portfolio risk, independent audit, opportunity discovery and chief investment coordination.
 - Structured evidence/report/audit contracts and a fail-closed review-packet gate.
 - Bounded asynchronous orchestration runtime: specialist agents run concurrently, timeouts and role mismatches fail closed, auditor feedback triggers up to two revision rounds, and unresolved/failed audits produce ABSTAIN. A passed packet is only REVIEW_REQUIRED; it cannot issue recommendations.
-- Unit/integration coverage for orchestration pass, missing-agent abstention, audit veto and bounded revision.
+- Unit/integration coverage for orchestration pass, missing-agent abstention, audit veto and bounded revision.\n- Durable review journal: SQLite tables persist run status, bounded round reports, audit results, failures and critiques; `run_and_persist_review_cycle` executes and stores a review before returning.\n- Persistence is privacy-minimizing: raw context/prompts, portfolio payloads and credentials are not stored; only an optional caller-supplied opaque fingerprint is retained.\n- Added tests for persisted pass/abstention results, round history, timestamp/fingerprint validation and non-persistence of raw context. These new tests have been committed but their latest GitHub Actions run has not yet been observed; do not treat them as CI-verified.
 - No trading, broker, wallet, signing or transfer functions.
 
 ## Verification
@@ -49,7 +49,7 @@ This file is the durable handoff record for continued implementation. It is not 
 
 ## Next engineering sequence
 
-1. Extend the orchestration runtime with durable task/revision/audit persistence and a model-backed Chief Investment Agent after provider selection.
+1. Connect the durable review journal to actual model-backed agents and Chief Investment synthesis after provider selection. The persistence layer is implemented; actual model agents remain absent.
 2. Add provider-level historical observations, source timestamps and data-quality dashboards.
 3. Benchmark feasible model providers without creating accounts or incurring charges.
 4. Implement and validate one additional market source at a time; do not activate unverified adapters.
