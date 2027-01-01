@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 KRAKEN_URL = "https://api.kraken.com/0/public/Ticker"
 COINBASE_URL = "https://api.exchange.coinbase.com/products/{product_id}/ticker"
@@ -28,7 +28,7 @@ class ExchangeQuote(BaseModel):
     retrieved_at: datetime
     source_url: str
 
-    def validate_timestamps(self):
+    @model_validator(mode="after")\n    def validate_timestamps(self):
         for value in (self.observed_at, self.retrieved_at):
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("quote timestamps must be timezone-aware")
