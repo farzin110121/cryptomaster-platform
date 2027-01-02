@@ -8,17 +8,28 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 KRAKEN_URL = "https://api.kraken.com/0/public/Ticker"
 COINBASE_URL = "https://api.exchange.coinbase.com/products/{product_id}/ticker"
-SYMBOLS = {"BTC": ("XBTUSD", "BTC-USD"), "ETH": ("ETHUSD", "ETH-USD"), "SOL": ("SOLUSD", "SOL-USD")}\nKRAKEN_RESULT_KEYS = {"BTC": ("XBTUSD", "XXBTZUSD", "XBTZUSD"), "ETH": ("ETHUSD", "XETHZUSD", "ETHZUSD"), "SOL": ("SOLUSD", "SOLZUSD")}
+SYMBOLS = {
+    "BTC": ("XBTUSD", "BTC-USD"),
+    "ETH": ("ETHUSD", "ETH-USD"),
+    "SOL": ("SOLUSD", "SOL-USD"),
+}
+KRAKEN_RESULT_KEYS = {
+    "BTC": ("XBTUSD", "XXBTZUSD", "XBTZUSD"),
+    "ETH": ("ETHUSD", "XETHZUSD", "ETHZUSD"),
+    "SOL": ("SOLUSD", "SOLZUSD"),
+}
 
 
 class ExchangeQuote(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
     asset: str = Field(min_length=2, max_length=12)
     venue: str = Field(min_length=2, max_length=40)
     instrument: str = Field(min_length=3, max_length=24)
@@ -28,12 +39,22 @@ class ExchangeQuote(BaseModel):
     retrieved_at: datetime
     source_url: str
 
-    @model_validator(mode="after")\n    def validate_timestamps(self):
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("source_url must be an absolute HTTPS URL")
+        return value
+
+    @model_validator(mode="after")
+    def validate_timestamps(self):
         for value in (self.observed_at, self.retrieved_at):
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("quote timestamps must be timezone-aware")
         if self.observed_at > self.retrieved_at:
             raise ValueError("observation cannot be later than retrieval")
+        return self
 
 
 def _utcnow() -> datetime:
@@ -45,14 +66,20 @@ def _positive_number(value: Any) -> float:
         result = float(value)
     except (TypeError, ValueError):
         raise ValueError("exchange returned a non-numeric price")
-    if result <= 0 or result != result or result in (float("inf"), float("-inf")):
+    if result <= 0 or not math_is_finite(result):
         raise ValueError("exchange returned a non-finite or non-positive price")
     return result
 
 
+def math_is_finite(value: float) -> bool:
+    return value == value and value not in (float("inf"), float("-inf"))
+
+
 async def _kraken_quotes(client: httpx.AsyncClient) -> list[ExchangeQuote]:
     retrieved = _utcnow()
-    response = await client.get(KRAKEN_URL, params={"pair": ",".join(v[0] for v in SYMBOLS.values())})
+    response = await client.get(
+        KRAKEN_URL, params={"pair": ",".join(v[0] for v in SYMBOLS.values())}
+    )
     response.raise_for_status()
     payload = response.json()
     if payload.get("error"):
@@ -60,14 +87,19 @@ async def _kraken_quotes(client: httpx.AsyncClient) -> list[ExchangeQuote]:
     result = payload.get("result") or {}
     quotes = []
     for asset, (pair, _) in SYMBOLS.items():
-        aliases = KRAKEN_RESULT_KEYS[asset]\n        key = next((candidate for candidate in aliases if candidate in result), None)
+        aliases = KRAKEN_RESULT_KEYS[asset]
+        key = next((candidate for candidate in aliases if candidate in result), None)
         if key is None:
             continue
         row = result[key]
         quotes.append(ExchangeQuote(
-            asset=asset, venue="kraken", instrument=pair,
+            asset=asset,
+            venue="kraken",
+            instrument=pair,
             last_price=_positive_number((row.get("c") or [None])[0]),
-            observed_at=retrieved, retrieved_at=retrieved, source_url=KRAKEN_URL,
+            observed_at=retrieved,
+            retrieved_at=retrieved,
+            source_url=KRAKEN_URL,
         ))
     if not quotes:
         raise ValueError("Kraken returned no supported instruments")
@@ -82,10 +114,15 @@ async def _coinbase_quotes(client: httpx.AsyncClient) -> list[ExchangeQuote]:
         response.raise_for_status()
         payload = response.json()
         return ExchangeQuote(
-            asset=asset, venue="coinbase", instrument=product,
+            asset=asset,
+            venue="coinbase",
+            instrument=product,
             last_price=_positive_number(payload.get("price")),
-            observed_at=retrieved, retrieved_at=retrieved, source_url=url,
+            observed_at=retrieved,
+            retrieved_at=retrieved,
+            source_url=url,
         )
+
     outcomes = await asyncio.gather(
         *(one(asset, product) for asset, (_, product) in SYMBOLS.items()),
         return_exceptions=True,
