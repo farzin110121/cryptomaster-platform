@@ -75,3 +75,36 @@ def test_collection_reports_partial_failure(monkeypatch):
 def test_timeout_bounds_are_enforced():
     with pytest.raises(ValueError):
         asyncio.run(agent.collect_exchange_quotes(timeout_seconds=0.1))
+def test_quote_rejects_naive_or_future_observation_timestamp():
+    now = datetime.now(timezone.utc)
+    base = dict(
+        asset="BTC", venue="coinbase", instrument="BTC-USD",
+        last_price=42000, retrieved_at=now,
+        source_url="https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+    )
+    with pytest.raises(ValueError):
+        agent.ExchangeQuote(**base, observed_at=datetime.now())
+    with pytest.raises(ValueError):
+        agent.ExchangeQuote(**base, observed_at=now.replace(year=now.year + 1))
+
+
+def test_quote_rejects_non_https_source():
+    now = datetime.now(timezone.utc)
+    with pytest.raises(ValueError):
+        agent.ExchangeQuote(
+            asset="BTC", venue="coinbase", instrument="BTC-USD",
+            last_price=42000, observed_at=now, retrieved_at=now,
+            source_url="http://example.com/ticker",
+        )
+
+
+def test_kraken_supports_documented_result_aliases():
+    class AliasClient:
+        async def get(self, url, params=None):
+            return Response({"error": [], "result": {
+                "XXBTZUSD": {"c": ["42000", "1"]},
+                "XETHZUSD": {"c": ["2200", "1"]},
+                "SOLZUSD": {"c": ["100", "1"]},
+            }})
+    quotes = asyncio.run(agent._kraken_quotes(AliasClient()))
+    assert {q.asset for q in quotes} == {"BTC", "ETH", "SOL"}
