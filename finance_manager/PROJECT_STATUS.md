@@ -1,6 +1,6 @@
 # Finance Manager — Engineering Status
 
-Last updated: 2027-01-01 (crypto data-agent increment)
+Last updated: 2027-01-02 (crypto direct-exchange collector repair and regression coverage)
 
 This file is the durable handoff record for continued implementation. It is not a claim that the application is production-ready.
 
@@ -8,7 +8,7 @@ This file is the durable handoff record for continued implementation. It is not 
 
 - FastAPI read-only API, SQLite persistence, position ledger and audit log.
 - Bearer-token protection for private endpoints.
-- Crypto spot-price adapters for CoinPaprika and CoinLore (both aggregators).\n- Direct-exchange crypto acquisition module for Kraken and Coinbase USD spot tickers, with strict positive finite price validation, timezone-aware retrieval/observation timestamps, per-venue provenance, explicit partial-failure reporting, and no synthetic cross-venue consensus.\n- Crypto exchange collector tests cover normalization, invalid values, timeout bounds and partial venue failure. This module is implemented but not yet CI-verified or live-region verified; retrieval time is used as observation time because the endpoints do not expose trade timestamps.
+- Crypto spot-price adapters for CoinPaprika and CoinLore (both aggregators).\n- Direct-exchange crypto acquisition module for Kraken and Coinbase USD spot tickers, with strict positive finite price validation, HTTPS provenance validation, timezone-aware retrieval/observation timestamps, venue-specific Kraken instrument aliases, explicit partial-failure reporting, and no synthetic cross-venue consensus.\n- A malformed literal newline in the collector introduced a syntax error caught by GitHub Actions run 48; the collector was rewritten and timestamp validation corrected to return the validated model. Regression tests now cover normalization, invalid values, timeout bounds, partial venue failure, naive/future timestamps, non-HTTPS provenance, and Kraken aliases. Run 50 for commit `8d841394a684eda43ab8cb973388f9d4f84323f7` was observed in progress at this status update; the collector is not yet CI-verified or live-region verified. Retrieval time is used as observation time because the endpoints do not expose trade timestamps.
 - Per-provider latest-observation selection, freshness checks, cross-provider spread checks and indicative median pricing.
 - Aggregator agreement is explicitly not classified as independent primary-source verification.
 - Portfolio valuation refuses unsupported currency conversion and keeps the same ticker in different currencies separate.
